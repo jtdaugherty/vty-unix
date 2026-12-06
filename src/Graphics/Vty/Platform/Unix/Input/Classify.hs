@@ -68,9 +68,10 @@ classify table = process
                 _ | bracketedPasteStartPrefix s -> Prefix
                 -- Preserve a paste immediately following Escape instead of
                 -- interpreting the two Escape bytes as Meta-Escape.
-                Just (c, rest) | c == 0x1B
-                               , bracketedPasteStarted rest || bracketedPasteStartPrefix rest
-                               , Valid e _ <- standardClassifier (BS.singleton c) -> Valid e rest
+                Just (0x1B, rest)
+                    | bracketedPasteStarted rest
+                    , Valid e _ <- standardClassifier (BS.singleton 0x1B) -> Valid e rest
+                    | bracketedPasteStartPrefix rest -> Prefix
                 _ | isMouseEvent s      -> classifyMouseEvent s
                 _ | isFocusEvent s      -> classifyFocusEvent s
                 Just (c,cs) | c >= 0xC2 -> classifyUtf8 c cs
