@@ -33,10 +33,11 @@ import Control.Exception (mask, try, SomeException)
 import qualified Data.ByteString.Char8 as BS8
 import qualified Data.ByteString as BS
 import Data.ByteString.Char8 (ByteString)
-import Data.Word (Word8)
+import Data.Word (Word8, Word64)
 import Foreign (allocaArray)
 import Foreign.C.Types (CInt(..))
 import Foreign.Ptr (Ptr, castPtr)
+import GHC.Clock (getMonotonicTimeNSec)
 import Lens.Micro hiding ((<>~))
 import Lens.Micro.TH
 import Lens.Micro.Mtl
@@ -82,15 +83,29 @@ loopInputProcessor :: InputM ()
 loopInputProcessor = forever $ do
     bytes <- readFromDevice
     addBytesToProcess bytes
-    -- Give an Escape at the end of a read a brief chance to complete a
-    -- sequence, while still letting a standalone Escape reach the classifier.
-    when (BS8.singleton '\ESC' `BS8.isSuffixOf` bytes) $ do
-        fd <- use deviceFd
-        ready <- liftIO $ timeout 25000 (threadWaitRead fd)
-        forM_ ready $ \() -> readFromDevice >>= addBytesToProcess
+    -- Bound lookahead across all reads so consecutive Escape bytes do not
+    -- consume a paste opener, and a standalone Escape still reaches the UI.
+    when (endsInEscape bytes) $ do
+        start <- liftIO getMonotonicTimeNSec
+        completeEscape (start + 25000000)
     validEvents <- many parseEvent
     forM_ validEvents emit
     dropInvalid
+
+endsInEscape :: ByteString -> Bool
+endsInEscape = BS8.isSuffixOf (BS8.singleton '\ESC')
+
+completeEscape :: Word64 -> InputM ()
+completeEscape deadline = do
+    now <- liftIO getMonotonicTimeNSec
+    when (now < deadline) $ do
+        fd <- use deviceFd
+        let remaining = fromIntegral ((deadline - now + 999) `div` 1000)
+        ready <- liftIO $ timeout remaining (threadWaitRead fd)
+        forM_ ready $ \() -> do
+            bytes <- readFromDevice
+            addBytesToProcess bytes
+            when (endsInEscape bytes) (completeEscape deadline)
 
 addBytesToProcess :: ByteString -> InputM ()
 addBytesToProcess block = unprocessedBytes <>= block
