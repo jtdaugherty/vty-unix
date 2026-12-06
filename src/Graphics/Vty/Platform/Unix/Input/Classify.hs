@@ -71,7 +71,7 @@ classify table = process
                 _                       -> standardClassifier s
 
         process (ClassifierInChunk p ps) s | bracketedPasteStarted p =
-            if bracketedPasteFinished s
+            if bracketedPasteFinishedAfter (ps ++ [p]) s
             then parseBracketedPaste $ BS.concat $ p:reverse (s:ps)
             else Chunk
         process ClassifierInChunk{} _ = Invalid

@@ -8,6 +8,7 @@ module Graphics.Vty.Platform.Unix.Input.Paste
   ( parseBracketedPaste
   , bracketedPasteStarted
   , bracketedPasteFinished
+  , bracketedPasteFinishedAfter
   )
 where
 
@@ -30,6 +31,17 @@ bracketedPasteStarted = BS8.isPrefixOf bracketedPasteStart
 -- | Does the input contain a complete bracketed paste?
 bracketedPasteFinished :: ByteString -> Bool
 bracketedPasteFinished = BS8.isInfixOf bracketedPasteEnd
+
+-- | Look for the closing marker across read boundaries. The previous
+-- chunks are newest first; only a marker-length suffix is relevant.
+bracketedPasteFinishedAfter :: [ByteString] -> ByteString -> Bool
+bracketedPasteFinishedAfter previous current =
+    bracketedPasteFinished (suffix (BS8.length bracketedPasteEnd - 1) previous <> current)
+    where
+        suffix _ [] = BS8.empty
+        suffix n (chunk:rest)
+            | BS8.length chunk >= n = BS8.drop (BS8.length chunk - n) chunk
+            | otherwise = suffix (n - BS8.length chunk) rest <> chunk
 
 -- | Parse a bracketed paste. This should only be called on a string if
 -- both 'bracketedPasteStarted' and 'bracketedPasteFinished' return
