@@ -48,6 +48,7 @@ import Control.Monad.State.Class (MonadState, modify)
 import Control.Monad.Trans.Reader (ReaderT(..), asks)
 import System.Posix.IO (fdReadBuf, setFdOption, FdOption(..))
 import System.Posix.Types (Fd(..))
+import System.Timeout (timeout)
 
 data InputBuffer = InputBuffer
     { _ptr :: Ptr Word8
@@ -79,7 +80,14 @@ logMsg msg = do
 -- of the lightweight threads.
 loopInputProcessor :: InputM ()
 loopInputProcessor = forever $ do
-    readFromDevice >>= addBytesToProcess
+    bytes <- readFromDevice
+    addBytesToProcess bytes
+    -- Give an Escape at the end of a read a brief chance to complete a
+    -- sequence, while still letting a standalone Escape reach the classifier.
+    when (BS8.singleton '\ESC' `BS8.isSuffixOf` bytes) $ do
+        fd <- use deviceFd
+        ready <- liftIO $ timeout 25000 (threadWaitRead fd)
+        forM_ ready $ \() -> readFromDevice >>= addBytesToProcess
     validEvents <- many parseEvent
     forM_ validEvents emit
     dropInvalid

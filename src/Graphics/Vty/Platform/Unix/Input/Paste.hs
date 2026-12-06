@@ -7,6 +7,7 @@
 module Graphics.Vty.Platform.Unix.Input.Paste
   ( parseBracketedPaste
   , bracketedPasteStarted
+  , bracketedPasteStartPrefix
   , bracketedPasteFinished
   , bracketedPasteFinishedAfter
   )
@@ -27,6 +28,11 @@ bracketedPasteEnd = BS8.pack "\ESC[201~"
 -- | Does the input start a bracketed paste?
 bracketedPasteStarted :: ByteString -> Bool
 bracketedPasteStarted = BS8.isPrefixOf bracketedPasteStart
+
+-- | Wait for a partial opener instead of treating it as ordinary keys.
+-- A lone Escape is ambiguous and is handled by the input loop's lookahead.
+bracketedPasteStartPrefix :: ByteString -> Bool
+bracketedPasteStartPrefix s = BS8.length s > 1 && s `BS8.isPrefixOf` bracketedPasteStart
 
 -- | Does the input contain a complete bracketed paste?
 bracketedPasteFinished :: ByteString -> Bool

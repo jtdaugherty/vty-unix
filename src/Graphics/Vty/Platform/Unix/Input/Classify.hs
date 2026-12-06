@@ -65,6 +65,7 @@ classify table = process
                     if bracketedPasteFinished s
                     then parseBracketedPaste s
                     else Chunk
+                _ | bracketedPasteStartPrefix s -> Prefix
                 _ | isMouseEvent s      -> classifyMouseEvent s
                 _ | isFocusEvent s      -> classifyFocusEvent s
                 Just (c,cs) | c >= 0xC2 -> classifyUtf8 c cs
