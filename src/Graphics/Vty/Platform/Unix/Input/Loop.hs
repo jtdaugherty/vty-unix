@@ -33,10 +33,11 @@ import Control.Exception (mask, try, SomeException)
 import qualified Data.ByteString.Char8 as BS8
 import qualified Data.ByteString as BS
 import Data.ByteString.Char8 (ByteString)
-import Data.Word (Word8)
+import Data.Word (Word8, Word64)
 import Foreign (allocaArray)
 import Foreign.C.Types (CInt(..))
 import Foreign.Ptr (Ptr, castPtr)
+import GHC.Clock (getMonotonicTimeNSec)
 import Lens.Micro hiding ((<>~))
 import Lens.Micro.TH
 import Lens.Micro.Mtl
@@ -48,6 +49,7 @@ import Control.Monad.State.Class (MonadState, modify)
 import Control.Monad.Trans.Reader (ReaderT(..), asks)
 import System.Posix.IO (fdReadBuf, setFdOption, FdOption(..))
 import System.Posix.Types (Fd(..))
+import System.Timeout (timeout)
 
 data InputBuffer = InputBuffer
     { _ptr :: Ptr Word8
@@ -79,10 +81,31 @@ logMsg msg = do
 -- of the lightweight threads.
 loopInputProcessor :: InputM ()
 loopInputProcessor = forever $ do
-    readFromDevice >>= addBytesToProcess
+    bytes <- readFromDevice
+    addBytesToProcess bytes
+    -- Bound lookahead across all reads so consecutive Escape bytes do not
+    -- consume a paste opener, and a standalone Escape still reaches the UI.
+    when (endsInEscape bytes) $ do
+        start <- liftIO getMonotonicTimeNSec
+        completeEscape (start + 25000000)
     validEvents <- many parseEvent
     forM_ validEvents emit
     dropInvalid
+
+endsInEscape :: ByteString -> Bool
+endsInEscape = BS8.isSuffixOf (BS8.singleton '\ESC')
+
+completeEscape :: Word64 -> InputM ()
+completeEscape deadline = do
+    now <- liftIO getMonotonicTimeNSec
+    when (now < deadline) $ do
+        fd <- use deviceFd
+        let remaining = fromIntegral ((deadline - now + 999) `div` 1000)
+        ready <- liftIO $ timeout remaining (threadWaitRead fd)
+        forM_ ready $ \() -> do
+            bytes <- readFromDevice
+            addBytesToProcess bytes
+            when (endsInEscape bytes) (completeEscape deadline)
 
 addBytesToProcess :: ByteString -> InputM ()
 addBytesToProcess block = unprocessedBytes <>= block
